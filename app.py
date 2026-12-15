@@ -10,8 +10,10 @@ import asyncio
 import os
 import re
 import shutil
+import threading
 import time
 import urllib.parse
+import zipfile
 from collections import defaultdict, deque
 from functools import lru_cache
 from pathlib import Path
@@ -95,31 +97,69 @@ def ffmpeg_path():
     return bisa_jalan(p) if p else None
 
 
-@lru_cache(maxsize=1)
-def deno_path():
-    calon = []
+DENO_VERSI = "2.9.9"
+DENO_TMP = Path("/tmp/deno-bin/deno")
+_kunci_deno = threading.Lock()
+
+
+def deno_lokal():
+    """Deno yang sudah ada: dari PATH, paket pip `deno`, atau hasil unduhan sebelumnya di /tmp."""
+    calon = [shutil.which("deno"), str(DENO_TMP)]
     try:
         import deno as _deno
         try:
             calon.append(_deno.find_deno_bin())
         except Exception:
             pass
-        calon.append(str(Path(_deno.__file__).resolve().parent.parent / "bin" / "deno"))
     except Exception:
         pass
-    calon.append(shutil.which("deno"))
     for c in calon:
         if c and os.path.isfile(c):
             return bisa_jalan(c)
     return None
 
 
-def opsi_ydl():
+def siapkan_deno():
+    """yt-dlp butuh runtime JavaScript untuk YouTube. Vercel tidak ikut membundel biner deno dari pip,
+    jadi kalau belum ada, unduh rilis resminya (sekitar 43 MB) ke /tmp sekali per instance."""
+    p = deno_lokal()
+    if p:
+        return p
+    with _kunci_deno:
+        if DENO_TMP.exists():
+            return str(DENO_TMP)
+        nama = "deno-x86_64-unknown-linux-gnu.zip"
+        sumber = [f"https://github.com/denoland/deno/releases/download/v{DENO_VERSI}/{nama}",
+                  f"https://dl.deno.land/release/v{DENO_VERSI}/{nama}"]
+        DENO_TMP.parent.mkdir(parents=True, exist_ok=True)
+        arsip = DENO_TMP.parent / nama
+        for u in sumber:
+            try:
+                with httpx.stream("GET", u, follow_redirects=True, timeout=httpx.Timeout(15.0, read=30.0)) as r:
+                    r.raise_for_status()
+                    with open(arsip, "wb") as f:
+                        for c in r.iter_bytes(1 << 20):
+                            f.write(c)
+                with zipfile.ZipFile(arsip) as z:
+                    sementara = DENO_TMP.with_suffix(".baru")
+                    with z.open("deno") as src, open(sementara, "wb") as dst:
+                        shutil.copyfileobj(src, dst, 1 << 20)
+                sementara.chmod(0o755)
+                sementara.replace(DENO_TMP)
+                return str(DENO_TMP)
+            except Exception:
+                continue
+            finally:
+                arsip.unlink(missing_ok=True)
+    return None
+
+
+def opsi_ydl(deno=None):
     o = {
         "quiet": True, "no_warnings": True, "noplaylist": True, "skip_download": True,
         "ignore_no_formats_error": True, "cachedir": "/tmp/yt-dlp-cache",
         "socket_timeout": 15, "extractor_retries": 1, "check_formats": False,
-        "js_runtimes": {"deno": {"path": deno_path()}} if deno_path() else {},
+        "js_runtimes": {"deno": {"path": deno}} if deno else {},
     }
     if ffmpeg_path():
         o["ffmpeg_location"] = ffmpeg_path()
@@ -128,7 +168,8 @@ def opsi_ydl():
 
 def baca_link(url: str) -> dict:
     """Jalankan yt-dlp (blocking). Simpan header + cookie tiap format untuk dipakai saat unduh."""
-    ydl = yt_dlp.YoutubeDL(opsi_ydl())
+    deno = siapkan_deno() if platform_dari(url) == "youtube" else None
+    ydl = yt_dlp.YoutubeDL(opsi_ydl(deno))
     info = ydl.extract_info(url, download=False)
     if info.get("_type") == "playlist" and info.get("entries"):
         info = next((e for e in info["entries"] if e), info)
@@ -229,6 +270,17 @@ def tinggi(f):
     return min(h, w) if h and w else h
 
 
+def kunci_tinggi(f):
+    t = tinggi(f)
+    if t:
+        return t
+    return {"hd": -1, "sd": -2}.get((f.get("format_id") or "").lower(), -3)
+
+
+def label_tinggi(t):
+    return f"{t}p" if t > 0 else {-1: "HD", -2: "SD"}.get(t, "Video")
+
+
 def perkiraan_ukuran(f, durasi):
     if f.get("filesize"):
         return int(f["filesize"])
@@ -256,7 +308,7 @@ def susun_pilihan(info: dict) -> dict:
             calon[tinggi] = (skor, opsi)
 
     for f in gabung:
-        t = tinggi(f)
+        t = kunci_tinggi(f)
         skor = (2 if langsung(f) else 1, 0 if bertanda_air(f) else 1, kompatibel(f), f.get("tbr") or 0)
         tawar(t, skor, {
             "id": ("d:" if langsung(f) else "h:") + f["format_id"], "ext": "mp4" if hls(f) else (f.get("ext") or "mp4"),
@@ -265,17 +317,19 @@ def susun_pilihan(info: dict) -> dict:
     if ff and aud_m4a:
         a = aud_m4a[-1]
         for v in vid_saja:
-            t = tinggi(v)
+            t = kunci_tinggi(v)
             skor = (0, 1, kompatibel(v), v.get("tbr") or 0)
             ukuran = (perkiraan_ukuran(v, durasi) or 0) + (perkiraan_ukuran(a, durasi) or 0)
             tawar(t, skor, {"id": f"m:{v['format_id']}+{a['format_id']}", "ext": "mp4", "size": ukuran or None, "watermark": False})
 
-    video = []
-    for t in sorted(calon, reverse=True)[:5]:
-        o = calon[t][1]
-        o["label"] = f"{t}p" if t else "Video"
-        o["hd"] = t >= 720
-        video.append(o)
+    # Format tanpa info resolusi (mis. "sd"/"hd" Facebook, "download" TikTok) diberi kunci negatif
+    nyata = [t for t in calon if t > 0]
+    if len(nyata) >= 2:
+        calon = {t: v for t, v in calon.items() if t > 0}
+    pilihan = [calon[t][1] | {"label": label_tinggi(t), "hd": t >= 720 or t == -1} for t in sorted(calon, reverse=True)]
+    if any(not o["watermark"] for o in pilihan):
+        pilihan = [o for o in pilihan if not o["watermark"]]
+    video = pilihan[:5]
 
     audio = []
     if ff:
@@ -433,7 +487,7 @@ FRAG = ["-movflags", "frag_keyframe+empty_moov+default_base_moof", "-f", "mp4", 
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "yt_dlp": yt_dlp.version.__version__, "ffmpeg": bool(ffmpeg_path()), "deno": bool(deno_path())}
+    return {"ok": True, "yt_dlp": yt_dlp.version.__version__, "ffmpeg": bool(ffmpeg_path()), "deno": bool(deno_lokal())}
 
 
 @app.get("/api/info")
