@@ -156,8 +156,7 @@ def siapkan_deno():
 
 def opsi_ydl(deno=None):
     o = {
-        "quiet": True, "no_warnings": True, "noplaylist": True, "skip_download": True,
-        "ignore_no_formats_error": True, "cachedir": "/tmp/yt-dlp-cache",
+        "quiet": True, "noplaylist": True, "skip_download": True, "cachedir": "/tmp/yt-dlp-cache",
         "socket_timeout": 15, "extractor_retries": 1, "check_formats": False,
         "js_runtimes": {"deno": {"path": deno}} if deno else {},
     }
@@ -166,11 +165,36 @@ def opsi_ydl(deno=None):
     return o
 
 
+class Catatan:
+    """Logger yt-dlp: kumpulkan peringatan supaya penyebab gagal bisa ditampilkan di "Detail teknis"."""
+
+    def __init__(self):
+        self.pesan = []
+
+    def debug(self, msg):
+        pass
+
+    info = debug
+
+    def warning(self, msg):
+        self.pesan.append(re.sub(r"\x1b\[[0-9;]*m", "", str(msg)).replace("WARNING: ", "")[:240])
+
+    def error(self, msg):
+        self.warning(msg)
+
+
 def baca_link(url: str) -> dict:
     """Jalankan yt-dlp (blocking). Simpan header + cookie tiap format untuk dipakai saat unduh."""
     deno = siapkan_deno() if platform_dari(url) == "youtube" else None
-    ydl = yt_dlp.YoutubeDL(opsi_ydl(deno))
-    info = ydl.extract_info(url, download=False)
+    catatan = Catatan()
+    ydl = yt_dlp.YoutubeDL({**opsi_ydl(deno), "logger": catatan})
+    try:
+        info = ydl.extract_info(url, download=False)
+    except Exception as e:
+        if catatan.pesan:
+            e.args = (f"{e} | {' | '.join(catatan.pesan[-3:])}",)
+        raise
+    info["_catatan"] = catatan.pesan[-4:]
     if info.get("_type") == "playlist" and info.get("entries"):
         info = next((e for e in info["entries"] if e), info)
     for f in info.get("formats") or [info]:
@@ -521,7 +545,7 @@ async def info(request: Request, url: str = ""):
 
     pilihan = susun_pilihan(data)
     if not pilihan["video"] and not pilihan["audio"]:
-        return galat(422, "Tidak ada video atau audio yang bisa diunduh dari link ini.")
+        return galat(422, "Tidak ada video atau audio yang bisa diunduh dari link ini.", " | ".join(data.get("_catatan") or [])[:400])
     return {"ok": True, "platform": plat, "url": url, "title": data.get("title") or data.get("description") or NAMA[plat],
             "uploader": data.get("uploader") or data.get("channel") or data.get("uploader_id"),
             "duration": data.get("duration"), "thumbnail": gambar_mini(data),
