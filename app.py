@@ -642,3 +642,20 @@ async def _uji(request: Request, path: str = "/api/_nol?mb=20"):
     except Exception as e:
         err = repr(e)[:300]
     return {"host": host, "status": st, "bytes": n, "secs": round(time.time() - t, 1), "headers": hd, "error": err}
+
+
+@app.get("/api/_yt")
+def _yt(v: str = "jNQXAC9IVRw", klien: str = "default"):
+    hasil = {}
+    for k in klien.split(";"):
+        o = {**opsi_ydl(siapkan_deno()), "logger": Catatan()}
+        if k != "default":
+            o["extractor_args"] = {"youtube": {"player_client": k.split(",")}}
+        t = time.time()
+        try:
+            i = yt_dlp.YoutubeDL(o).extract_info(f"https://www.youtube.com/watch?v={v}", download=False)
+            fm = [f for f in i.get("formats") or [] if f.get("url")]
+            hasil[k] = {"ok": True, "formats": len(fm), "tinggi": sorted({f.get("height") or 0 for f in fm})[-3:], "detik": round(time.time() - t, 1)}
+        except Exception as e:
+            hasil[k] = {"ok": False, "err": str(e)[:160], "detik": round(time.time() - t, 1)}
+    return hasil
