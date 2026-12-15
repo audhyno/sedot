@@ -586,3 +586,35 @@ async def _download(request: Request, url: str, opt: str):
 def beranda():
     p = ROOT / "public" / "index.html"
     return FileResponse(p) if p.exists() else RedirectResponse("/index.html")
+
+
+# ---------- SEMENTARA: uji ukuran respons streaming di Vercel (akan dihapus) ----------
+
+@app.get("/api/_nol")
+async def _nol(mb: int = 1):
+    mb = max(1, min(mb, 40))
+
+    async def g():
+        blok = b"\0" * 65536
+        for _ in range(mb * 16):
+            yield blok
+    return StreamingResponse(g(), media_type="application/octet-stream")
+
+
+@app.get("/api/_uji")
+async def _uji(request: Request, path: str = "/api/_nol?mb=20"):
+    if not path.startswith("/api/") or path.startswith("/api/_uji"):
+        return galat(400, "path tidak valid")
+    host = request.headers.get("x-forwarded-host") or request.headers.get("host")
+    n, t, st, hd = 0, time.time(), None, {}
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(30.0, read=120.0)) as c:
+            async with c.stream("GET", f"https://{host}{path}") as r:
+                st = r.status_code
+                hd = {k: v for k, v in r.headers.items() if k in ("content-length", "content-type", "content-disposition", "transfer-encoding") or k.startswith("x-vercel")}
+                async for ch in r.aiter_raw():
+                    n += len(ch)
+        err = None
+    except Exception as e:
+        err = repr(e)[:300]
+    return {"host": host, "status": st, "bytes": n, "secs": round(time.time() - t, 1), "headers": hd, "error": err}
