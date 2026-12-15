@@ -40,6 +40,20 @@ Buka http://127.0.0.1:8000. Kalau dijalankan dari komputer sendiri, YouTube bias
 
 Import repo ini di Vercel. Vercel otomatis mengenali FastAPI (`app.py`) dan menyajikan folder `public/` lewat CDN. Tidak perlu pengaturan tambahan.
 
+## Mengaktifkan YouTube di Vercel (opsional, pakai cookie akun)
+
+YouTube menolak IP server cloud dengan pesan "Sign in to confirm you're not a bot" dan menyarankan login. Sedot bisa login memakai **cookie akun YouTube milikmu sendiri** lewat environment variable. Cookie ini setara password, jadi jangan pernah dimasukkan ke repo atau dibagikan ke siapa pun.
+
+1. **Pakai akun Google cadangan**, bukan akun utama. YouTube bisa membatasi atau memblokir akun yang dipakai untuk unduhan otomatis.
+2. Buka jendela **private/incognito**, login ke youtube.com dengan akun cadangan itu.
+3. Ekspor cookie dalam format Netscape `cookies.txt`, misalnya dengan ekstensi browser "Get cookies.txt LOCALLY", atau dengan yt-dlp:
+   `yt-dlp --cookies-from-browser firefox --cookies cookies.txt --skip-download "https://www.youtube.com/watch?v=jNQXAC9IVRw"`
+4. Tutup jendela private itu **tanpa logout**, supaya cookie-nya tidak langsung diganti YouTube.
+5. Di Vercel: project **sedot** → **Settings** → **Environment Variables** → tambahkan `YOUTUBE_COOKIES` berisi seluruh isi `cookies.txt`. Kalau kolomnya tidak menerima beberapa baris, isi `YOUTUBE_COOKIES_B64` dengan versi base64-nya (`base64 -w0 cookies.txt`).
+6. **Redeploy** (Deployments → titik tiga → Redeploy). Cek `/api/health`: `youtube_cookies` harus `true`.
+
+Cookie biasanya kedaluwarsa setelah beberapa minggu. Kalau YouTube mulai menolak lagi, ulangi langkah 2 sampai 6.
+
 ## Hasil uji di Vercel
 
 | Platform | Info | Unduh video | Unduh audio |
@@ -48,13 +62,13 @@ Import repo ini di Vercel. Vercel otomatis mengenali FastAPI (`app.py`) dan meny
 | Facebook | ya | ya, sampai 1080p (digabung) | MP3, M4A |
 | X / Twitter | ya | ya, sampai 720p | MP3 |
 | Pinterest | ya | ya, HLS ke MP4 (16,9 MB dalam 2 detik) | MP3 |
-| YouTube | diblokir YouTube di server cloud | jalan di komputer sendiri | jalan di komputer sendiri |
+| YouTube | diblokir tanpa cookie akun | perlu cookie akun, atau jalankan lokal | perlu cookie akun, atau jalankan lokal |
 | Spotify | judul dan sampul saja | tidak (DRM) | tidak (DRM) |
 
 ## Batasan
 
 - Hanya konten **publik** yang bisa ditonton tanpa login.
-- **YouTube di versi online hampir selalu diblokir.** YouTube menolak alamat IP server cloud seperti Vercel dengan pesan "Sign in to confirm you're not a bot". Sedot tidak mengakali blokir itu. Untuk YouTube, jalankan Sedot di komputer sendiri (lihat di atas): dari IP rumahan biasanya lancar.
+- **YouTube di versi online diblokir kecuali diberi cookie akun.** YouTube menolak alamat IP server cloud seperti Vercel dengan pesan "Sign in to confirm you're not a bot". Sedot tidak mengakali blokir itu dengan trik atau layanan pihak ketiga. Pilihannya: pasang cookie akun cadangan (lihat di atas), atau jalankan Sedot di komputer sendiri karena dari IP rumahan biasanya lancar.
 - Satu unduhan dibatasi sekitar 5 menit proses di server. Video yang sangat panjang dalam kualitas tinggi bisa terputus.
 - Spotify tidak didukung karena DRM.
 

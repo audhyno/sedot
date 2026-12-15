@@ -7,6 +7,7 @@ dan mengubah audio ke MP3). Dirancang untuk Vercel Functions, tapi juga jalan lo
     uvicorn app:app --reload
 """
 import asyncio
+import base64
 import os
 import platform
 import re
@@ -187,11 +188,41 @@ class Catatan:
         self.warning(msg)
 
 
+COOKIE_YT = Path("/tmp/sedot-youtube-cookies.txt")
+_kunci_cookie = threading.Lock()
+
+
+def cookie_youtube():
+    """Cookie akun YouTube milik pemilik server (opsional), dari env YOUTUBE_COOKIES (isi file cookies.txt
+    format Netscape) atau YOUTUBE_COOKIES_B64 (isi yang sama dalam base64). Ini cara login resmi yt-dlp,
+    sesuai saran YouTube sendiri ("Sign in to confirm you're not a bot")."""
+    isi = os.environ.get("YOUTUBE_COOKIES", "").strip()
+    if not isi and os.environ.get("YOUTUBE_COOKIES_B64"):
+        try:
+            isi = base64.b64decode(os.environ["YOUTUBE_COOKIES_B64"]).decode("utf-8", "ignore").strip()
+        except Exception:
+            isi = ""
+    if not isi:
+        return None
+    with _kunci_cookie:
+        if not COOKIE_YT.exists():
+            isi = isi.replace("\r\n", "\n")
+            if not isi.startswith("# "):
+                isi = "# Netscape HTTP Cookie File\n" + isi
+            COOKIE_YT.write_text(isi + "\n")
+            COOKIE_YT.chmod(0o600)
+    return str(COOKIE_YT)
+
+
 def baca_link(url: str) -> dict:
     """Jalankan yt-dlp (blocking). Simpan header + cookie tiap format untuk dipakai saat unduh."""
-    deno = siapkan_deno() if platform_dari(url) == "youtube" else None
+    yt = platform_dari(url) == "youtube"
+    deno = siapkan_deno() if yt else None
     catatan = Catatan()
-    ydl = yt_dlp.YoutubeDL({**opsi_ydl(deno), "logger": catatan})
+    opsi = {**opsi_ydl(deno), "logger": catatan}
+    if yt and cookie_youtube():
+        opsi["cookiefile"] = cookie_youtube()
+    ydl = yt_dlp.YoutubeDL(opsi)
     try:
         info = ydl.extract_info(url, download=False)
     except Exception as e:
@@ -218,6 +249,9 @@ def pesan_error(e: Exception, plat: str) -> str:
     s = re.sub(r"\x1b\[[0-9;]*m", "", str(e))
     low = s.lower()
     n = NAMA.get(plat, "platform itu")
+    if "confirm you" in low and "bot" in low and cookie_youtube():
+        return ("YouTube masih menolak server Sedot walau sudah memakai cookie akun. Cookie-nya mungkin "
+                "kedaluwarsa atau akunnya dibatasi. Ekspor ulang cookie lalu perbarui di pengaturan Vercel.")
     if "confirm you" in low and "bot" in low:
         return ("YouTube sedang memblokir server Sedot karena dikira bot. Ini sering terjadi pada server cloud. "
                 "Coba lagi nanti, atau jalankan Sedot di komputer sendiri (lihat README) supaya YouTube lancar.")
@@ -516,7 +550,8 @@ FRAG = ["-movflags", "frag_keyframe+empty_moov+default_base_moof", "-f", "mp4", 
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "yt_dlp": yt_dlp.version.__version__, "ffmpeg": bool(ffmpeg_path()), "deno": bool(deno_lokal())}
+    return {"ok": True, "yt_dlp": yt_dlp.version.__version__, "ffmpeg": bool(ffmpeg_path()), "deno": bool(deno_lokal()),
+            "youtube_cookies": bool(os.environ.get("YOUTUBE_COOKIES") or os.environ.get("YOUTUBE_COOKIES_B64"))}
 
 
 @app.get("/api/info")
