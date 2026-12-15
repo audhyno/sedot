@@ -8,8 +8,10 @@ dan mengubah audio ke MP3). Dirancang untuk Vercel Functions, tapi juga jalan lo
 """
 import asyncio
 import os
+import platform
 import re
 import shutil
+import sys
 import threading
 import time
 import urllib.parse
@@ -125,6 +127,8 @@ def siapkan_deno():
     p = deno_lokal()
     if p:
         return p
+    if not (sys.platform.startswith("linux") and platform.machine() in ("x86_64", "AMD64")):
+        return None
     with _kunci_deno:
         if DENO_TMP.exists():
             return str(DENO_TMP)
@@ -215,7 +219,8 @@ def pesan_error(e: Exception, plat: str) -> str:
     low = s.lower()
     n = NAMA.get(plat, "platform itu")
     if "confirm you" in low and "bot" in low:
-        return "YouTube sedang memblokir server ini karena dikira bot. Ini sering terjadi pada server cloud. Coba lagi beberapa saat lagi."
+        return ("YouTube sedang memblokir server Sedot karena dikira bot. Ini sering terjadi pada server cloud. "
+                "Coba lagi nanti, atau jalankan Sedot di komputer sendiri (lihat README) supaya YouTube lancar.")
     if "private" in low:
         return f"Konten {n} ini privat, jadi tidak bisa diambil."
     if "login" in low or "log in" in low or "cookies" in low or "age" in low and "restrict" in low:
@@ -610,52 +615,3 @@ async def _download(request: Request, url: str, opt: str):
 def beranda():
     p = ROOT / "public" / "index.html"
     return FileResponse(p) if p.exists() else RedirectResponse("/index.html")
-
-
-# ---------- SEMENTARA: uji ukuran respons streaming di Vercel (akan dihapus) ----------
-
-@app.get("/api/_nol")
-async def _nol(mb: int = 1):
-    mb = max(1, min(mb, 40))
-
-    async def g():
-        blok = b"\0" * 65536
-        for _ in range(mb * 16):
-            yield blok
-    return StreamingResponse(g(), media_type="application/octet-stream")
-
-
-@app.get("/api/_uji")
-async def _uji(request: Request, path: str = "/api/_nol?mb=20"):
-    if not path.startswith("/api/") or path.startswith("/api/_uji"):
-        return galat(400, "path tidak valid")
-    host = request.headers.get("x-forwarded-host") or request.headers.get("host")
-    n, t, st, hd = 0, time.time(), None, {}
-    try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(30.0, read=120.0)) as c:
-            async with c.stream("GET", f"https://{host}{path}") as r:
-                st = r.status_code
-                hd = {k: v for k, v in r.headers.items() if k in ("content-length", "content-type", "content-disposition", "transfer-encoding") or k.startswith("x-vercel")}
-                async for ch in r.aiter_raw():
-                    n += len(ch)
-        err = None
-    except Exception as e:
-        err = repr(e)[:300]
-    return {"host": host, "status": st, "bytes": n, "secs": round(time.time() - t, 1), "headers": hd, "error": err}
-
-
-@app.get("/api/_yt")
-def _yt(v: str = "jNQXAC9IVRw", klien: str = "default"):
-    hasil = {}
-    for k in klien.split(";"):
-        o = {**opsi_ydl(siapkan_deno()), "logger": Catatan()}
-        if k != "default":
-            o["extractor_args"] = {"youtube": {"player_client": k.split(",")}}
-        t = time.time()
-        try:
-            i = yt_dlp.YoutubeDL(o).extract_info(f"https://www.youtube.com/watch?v={v}", download=False)
-            fm = [f for f in i.get("formats") or [] if f.get("url")]
-            hasil[k] = {"ok": True, "formats": len(fm), "tinggi": sorted({f.get("height") or 0 for f in fm})[-3:], "detik": round(time.time() - t, 1)}
-        except Exception as e:
-            hasil[k] = {"ok": False, "err": str(e)[:160], "detik": round(time.time() - t, 1)}
-    return hasil

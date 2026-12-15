@@ -2,7 +2,7 @@
 
 Web pengunduh video dan audio dari link media sosial. Tempel link dari **YouTube, TikTok, Facebook, X (Twitter), atau Pinterest**, pilih kualitasnya, lalu simpan sebagai **MP4** atau **MP3/M4A**.
 
-**Demo:** (menyusul setelah deploy ke Vercel)
+**Demo:** https://sedot-six.vercel.app (Vercel)
 
 ## Fitur
 
@@ -40,10 +40,21 @@ Buka http://127.0.0.1:8000. Kalau dijalankan dari komputer sendiri, YouTube bias
 
 Import repo ini di Vercel. Vercel otomatis mengenali FastAPI (`app.py`) dan menyajikan folder `public/` lewat CDN. Tidak perlu pengaturan tambahan.
 
+## Hasil uji di Vercel
+
+| Platform | Info | Unduh video | Unduh audio |
+| --- | --- | --- | --- |
+| TikTok | ya | ya, tanpa watermark | MP3, M4A |
+| Facebook | ya | ya, sampai 1080p (digabung) | MP3, M4A |
+| X / Twitter | ya | ya, sampai 720p | MP3 |
+| Pinterest | ya | ya, HLS ke MP4 (16,9 MB dalam 2 detik) | MP3 |
+| YouTube | diblokir YouTube di server cloud | jalan di komputer sendiri | jalan di komputer sendiri |
+| Spotify | judul dan sampul saja | tidak (DRM) | tidak (DRM) |
+
 ## Batasan
 
 - Hanya konten **publik** yang bisa ditonton tanpa login.
-- YouTube kadang memblokir server cloud ("konfirmasi kamu bukan bot"). Kalau itu terjadi, jalankan Sedot di komputer sendiri.
+- **YouTube di versi online hampir selalu diblokir.** YouTube menolak alamat IP server cloud seperti Vercel dengan pesan "Sign in to confirm you're not a bot". Sedot tidak mengakali blokir itu. Untuk YouTube, jalankan Sedot di komputer sendiri (lihat di atas): dari IP rumahan biasanya lancar.
 - Satu unduhan dibatasi sekitar 5 menit proses di server. Video yang sangat panjang dalam kualitas tinggi bisa terputus.
 - Spotify tidak didukung karena DRM.
 

@@ -181,6 +181,7 @@ section.isi p.sub{color:var(--muted);margin:0 0 28px;max-width:40em;font-size:17
 .pk ul li{margin:3px 0}
 .pk.tidak{background:var(--sunk)}
 .pk .lbl{margin-left:auto;font-size:12px;font-weight:700;padding:3px 9px;border-radius:99px;background:var(--bad-bg);color:var(--bad)}
+.pk .lbl.kadang{background:var(--sunk);color:var(--muted);border:1px solid var(--line)}
 
 .faq{display:grid;gap:10px;max-width:820px}
 .faq details{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:0 18px}
@@ -292,7 +293,7 @@ iframe.dl{display:none}
     <h2 class="judul">Yang bisa disedot</h2>
     <p class="sub">Selama kontennya publik dan bisa ditonton tanpa login.</p>
     <div class="plat-grid">
-      <article class="kartu pk"><header><i class="p-youtube" aria-hidden="true">▶</i><h3>YouTube</h3></header><ul><li>Video biasa dan Shorts</li><li>MP4 sampai 1080p</li><li>Audio MP3 atau M4A</li></ul></article>
+      <article class="kartu pk"><header><i class="p-youtube" aria-hidden="true">▶</i><h3>YouTube</h3><span class="lbl kadang">Sering diblokir</span></header><ul><li>Video biasa dan Shorts, MP4 sampai 1080p</li><li>Audio MP3 atau M4A</li><li>YouTube sering memblokir server cloud. Paling lancar kalau Sedot dijalankan di komputer sendiri</li></ul></article>
       <article class="kartu pk"><header><i class="p-tiktok" aria-hidden="true">♪</i><h3>TikTok</h3></header><ul><li>Video dari akun publik</li><li>Diutamakan versi tanpa watermark kalau tersedia</li><li>Suara atau musiknya sebagai MP3</li></ul></article>
       <article class="kartu pk"><header><i class="p-facebook" aria-hidden="true">f</i><h3>Facebook</h3></header><ul><li>Video dan Reels publik</li><li>Pilihan SD atau HD</li><li>Audio MP3</li></ul></article>
       <article class="kartu pk"><header><i class="p-x" aria-hidden="true">X</i><h3>X / Twitter</h3></header><ul><li>Video dan GIF dari postingan publik</li><li>Beberapa pilihan resolusi</li><li>Audio MP3</li></ul></article>
@@ -307,7 +308,8 @@ iframe.dl{display:none}
     <div class="faq">
       <details><summary>Kenapa unduhannya tidak langsung mulai?</summary><p>Sedot mengambil ulang videonya dari sumber setiap kali kamu menekan Unduh, dan untuk kualitas HD harus menggabungkan video dengan audionya dulu. Biasanya butuh 3 sampai 15 detik sebelum file mulai masuk.</p></details>
       <details><summary>Ada batas ukuran atau durasi?</summary><p>Proses di server dibatasi sekitar 5 menit per unduhan. Video yang sangat panjang dalam kualitas tinggi bisa terputus. Untuk video panjang, pilih kualitas yang lebih rendah atau unduh audionya saja.</p></details>
-      <details><summary>Kenapa link saya ditolak?</summary><p>Penyebab tersering: kontennya privat, hanya bisa dilihat setelah login, dibatasi umur atau wilayah, sudah dihapus, atau postingannya tidak berisi video. YouTube juga kadang memblokir server cloud sementara waktu.</p></details>
+      <details><summary>Kenapa link saya ditolak?</summary><p>Penyebab tersering: kontennya privat, hanya bisa dilihat setelah login, dibatasi umur atau wilayah, sudah dihapus, atau postingannya tidak berisi video.</p></details>
+      <details><summary>Kenapa YouTube sering gagal?</summary><p>YouTube memblokir banyak alamat server cloud dengan pesan "konfirmasi kamu bukan bot", dan Sedot versi online berjalan di server seperti itu. Sedot tidak mengakali blokir tersebut. Kalau kamu sering butuh YouTube, jalankan Sedot di laptopmu sendiri: kodenya terbuka di GitHub dan cara menjalankannya ada di README.</p></details>
       <details><summary>Apakah ini legal?</summary><p>Alatnya sendiri netral. Yang perlu kamu perhatikan adalah izinnya: unduh konten milikmu sendiri, konten berlisensi bebas, atau konten yang pemiliknya sudah mengizinkan. Jangan unggah ulang karya orang lain tanpa izin.</p></details>
       <details><summary>Apakah link dan file saya disimpan?</summary><p>Tidak. File dialirkan langsung dari sumber ke perangkatmu tanpa disimpan di server. Riwayat link hanya disimpan di browsermu sendiri dan bisa dihapus kapan saja.</p></details>
       <details><summary>Kenapa Spotify tidak bisa?</summary><p>Musik dan podcast di Spotify dilindungi DRM, yaitu enkripsi dari pemegang hak cipta. Membongkarnya melanggar ketentuan layanan dan hukum hak cipta, jadi Sedot tidak melakukannya. Sedot tetap menampilkan judul dan sampulnya beserta tombol untuk membukanya di Spotify.</p></details>
