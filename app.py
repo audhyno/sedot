@@ -8,27 +8,39 @@ dan mengubah audio ke MP3). Dirancang untuk Vercel Functions, tapi juga jalan lo
 """
 import asyncio
 import base64
+import hashlib
+import html
+import ipaddress
 import os
 import platform
 import re
+import secrets
 import shutil
+import socket
+import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.parse
+import xml.etree.ElementTree as ET
 import zipfile
 from collections import defaultdict, deque
 from functools import lru_cache
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-# Folder cache harus bisa ditulis (di Vercel hanya /tmp yang bisa ditulis)
-os.environ.setdefault("DENO_DIR", "/tmp/deno")
-os.environ.setdefault("XDG_CACHE_HOME", "/tmp")
+# Folder cache harus bisa ditulis (di Vercel hanya /tmp yang bisa ditulis; di Windows pakai folder Temp pengguna)
+TMP = Path(tempfile.gettempdir()) / "sedot" if os.name == "nt" else Path("/tmp")
+TMP.mkdir(parents=True, exist_ok=True)
+os.environ.setdefault("DENO_DIR", str(TMP / "deno"))
+os.environ.setdefault("XDG_CACHE_HOME", str(TMP))
 
 import httpx  # noqa: E402
 import yt_dlp  # noqa: E402
 from fastapi import FastAPI, Request  # noqa: E402
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse  # noqa: E402
+from fastapi.responses import JSONResponse, StreamingResponse  # noqa: E402
+from fastapi.staticfiles import StaticFiles  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent
 app = FastAPI(title="Sedot", docs_url=None, redoc_url=None, openapi_url=None)
@@ -79,7 +91,7 @@ def bisa_jalan(p: str) -> str:
     """Pastikan file biner bisa dieksekusi; kalau tidak, salin ke /tmp lalu chmod."""
     if os.access(p, os.X_OK):
         return p
-    dst = Path("/tmp") / Path(p).name
+    dst = TMP / Path(p).name
     if not dst.exists():
         shutil.copyfile(p, dst)
     dst.chmod(0o755)
@@ -101,7 +113,7 @@ def ffmpeg_path():
 
 
 DENO_VERSI = "2.9.9"
-DENO_TMP = Path("/tmp/deno-bin/deno")
+DENO_TMP = TMP / "deno-bin" / "deno"
 _kunci_deno = threading.Lock()
 
 
@@ -161,7 +173,7 @@ def siapkan_deno():
 
 def opsi_ydl(deno=None):
     o = {
-        "quiet": True, "noplaylist": True, "skip_download": True, "cachedir": "/tmp/yt-dlp-cache",
+        "quiet": True, "noplaylist": True, "playlist_items": "1", "skip_download": True, "cachedir": str(TMP / "yt-dlp-cache"),
         "socket_timeout": 15, "extractor_retries": 1, "check_formats": False,
         "js_runtimes": {"deno": {"path": deno}} if deno else {},
     }
@@ -188,7 +200,7 @@ class Catatan:
         self.warning(msg)
 
 
-COOKIE_YT = Path("/tmp/sedot-youtube-cookies.txt")
+COOKIE_YT = TMP / "sedot-youtube-cookies.txt"
 _kunci_cookie = threading.Lock()
 
 
@@ -253,8 +265,7 @@ def pesan_error(e: Exception, plat: str) -> str:
         return ("YouTube masih menolak server Sedot walau sudah memakai cookie akun. Cookie-nya mungkin "
                 "kedaluwarsa atau akunnya dibatasi. Ekspor ulang cookie lalu perbarui di pengaturan Vercel.")
     if "confirm you" in low and "bot" in low:
-        return ("YouTube sedang memblokir server Sedot karena dikira bot. Ini sering terjadi pada server cloud. "
-                "Coba lagi nanti, atau jalankan Sedot di komputer sendiri (lihat README) supaya YouTube lancar.")
+        return "YouTube menolak server online Sedot karena alamatnya milik pusat data, bukan karena linkmu salah."
     if "private" in low:
         return f"Konten {n} ini privat, jadi tidak bisa diambil."
     if "login" in low or "log in" in low or "cookies" in low or "age" in low and "restrict" in low:
@@ -277,8 +288,14 @@ def ringkas_detail(e: Exception) -> str:
     return s[:300]
 
 
-def galat(status: int, pesan: str, detail: str = ""):
-    return JSONResponse({"ok": False, "error": pesan, "detail": detail}, status_code=status)
+def kode_error(e: Exception) -> str:
+    """Kode singkat supaya halaman bisa menampilkan jalan keluar yang tepat."""
+    low = str(e).lower()
+    return "youtube_blokir" if "confirm you" in low and "bot" in low else ""
+
+
+def galat(status: int, pesan: str, detail: str = "", kode: str = ""):
+    return JSONResponse({"ok": False, "error": pesan, "detail": detail, "kode": kode}, status_code=status)
 
 
 # Pembatas sederhana per alamat IP (per instance) supaya tidak disalahgunakan
@@ -354,6 +371,11 @@ def perkiraan_ukuran(f, durasi):
     return None
 
 
+def mutu_audio(a):
+    """Stereo didahulukan: trek 5.1 YouTube bitrate-nya tinggi, tapi sering bisu di HP."""
+    return (langsung(a), "drc" not in str(a.get("format_id")), (a.get("audio_channels") or 2) <= 2, a.get("language_preference") or 0, a.get("abr") or a.get("tbr") or 0)
+
+
 def susun_pilihan(info: dict) -> dict:
     fmts = [f for f in (info.get("formats") or [info]) if f.get("url")]
     durasi = info.get("duration")
@@ -362,7 +384,7 @@ def susun_pilihan(info: dict) -> dict:
     gabung = [f for f in fmts if ada_video(f) and ada_audio(f) and (langsung(f) or (hls(f) and ff))]
     vid_saja = [f for f in fmts if ada_video(f) and not ada_audio(f) and langsung(f) and f.get("ext") == "mp4"]
     aud_saja = [f for f in fmts if ada_audio(f) and not ada_video(f) and (langsung(f) or (hls(f) and ff))]
-    aud_m4a = sorted([a for a in aud_saja if langsung(a) and a.get("ext") in ("m4a", "mp4")], key=lambda a: a.get("abr") or a.get("tbr") or 0)
+    aud_m4a = sorted([a for a in aud_saja if langsung(a) and a.get("ext") in ("m4a", "mp4")], key=mutu_audio)
 
     calon = {}  # tinggi -> (skor, opsi)
 
@@ -396,7 +418,7 @@ def susun_pilihan(info: dict) -> dict:
 
     audio = []
     if ff:
-        sumber = aud_saja and max(aud_saja, key=lambda a: a.get("abr") or a.get("tbr") or 0)
+        sumber = aud_saja and max(aud_saja, key=mutu_audio)
         if not sumber and gabung:
             sumber = min(gabung, key=lambda f: perkiraan_ukuran(f, durasi) or 1e18)
         if sumber:
@@ -442,10 +464,10 @@ def perlu_dipotong(url: str) -> bool:
 TIPE = {"mp4": "video/mp4", "webm": "video/webm", "mp3": "audio/mpeg", "m4a": "audio/mp4", "mov": "video/quicktime"}
 
 
-async def alirkan_langsung(f: dict, nama: str):
+async def alirkan_langsung(f: dict, nama: str, client=None):
     hdr = {"User-Agent": UA, **f.get("_hdr", {})}
     url = f["url"]
-    client = httpx.AsyncClient(follow_redirects=True, timeout=httpx.Timeout(20.0, read=60.0))
+    client = client or httpx.AsyncClient(follow_redirects=True, timeout=httpx.Timeout(20.0, read=60.0))
     total = f.get("filesize")
     potong = perlu_dipotong(url)
     try:
@@ -494,7 +516,73 @@ async def alirkan_langsung(f: dict, nama: str):
     return StreamingResponse(isi(), media_type=TIPE.get(ext, "application/octet-stream"), headers=headers)
 
 
+class Perantara(BaseHTTPRequestHandler):
+    """Server kecil di 127.0.0.1 khusus untuk ffmpeg. ffmpeg membaca googlevideo dalam satu permintaan panjang,
+    yang diperlambat YouTube sampai setara kecepatan tonton. Di sini file diambil per 10 MB dengan Range."""
+
+    daftar = {}  # token acak -> (url, header)
+    server = None
+    kunci = threading.Lock()
+    protocol_version = "HTTP/1.0"
+
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        sumber = self.daftar.get(self.path.strip("/"))
+        if not sumber:
+            return self.send_error(404)
+        url, hdr = sumber
+        m = re.match(r"bytes=(\d+)-(\d*)", self.headers.get("Range") or "")
+        pos, total, mulai = int(m.group(1)) if m else 0, None, False
+        batas = int(m.group(2)) if m and m.group(2) else None
+        try:
+            with httpx.Client(follow_redirects=True, timeout=httpx.Timeout(20.0, read=60.0)) as c:
+                while total is None or pos < total:
+                    akhir = pos + POTONGAN - 1
+                    with c.stream("GET", url, headers={**hdr, "Range": f"bytes={pos}-{akhir}"}) as r:
+                        ukuran = re.search(r"/(\d+)$", r.headers.get("content-range", ""))
+                        if r.status_code != 206 or not ukuran:
+                            if not mulai:
+                                self.send_error(416 if r.status_code == 416 else 502)
+                            return
+                        if not mulai:
+                            penuh = int(ukuran.group(1))
+                            total = min(penuh, batas + 1) if batas is not None else penuh
+                            self.send_response(206 if m else 200)
+                            self.send_header("Accept-Ranges", "bytes")
+                            self.send_header("Content-Length", str(total - pos))
+                            if m:
+                                self.send_header("Content-Range", f"bytes {pos}-{total - 1}/{penuh}")
+                            self.end_headers()
+                            mulai = True
+                        for b in r.iter_raw(65536):
+                            b = b[:total - pos]
+                            self.wfile.write(b)
+                            pos += len(b)
+                            if pos >= total:
+                                break
+        except (OSError, httpx.HTTPError):
+            pass  # ffmpeg menutup sambungan, atau sumber putus (ffmpeg akan menyambung ulang dari posisi terakhir)
+
+    @classmethod
+    def buat(cls, url, hdr):
+        with cls.kunci:
+            if not cls.server:
+                cls.server = ThreadingHTTPServer(("127.0.0.1", 0), cls)
+                cls.server.daemon_threads = True
+                threading.Thread(target=cls.server.serve_forever, daemon=True).start()
+            while len(cls.daftar) > 100:
+                cls.daftar.pop(next(iter(cls.daftar)))
+            token = secrets.token_urlsafe(18)
+            cls.daftar[token] = (url, hdr)
+        return f"http://127.0.0.1:{cls.server.server_port}/{token}"
+
+
 def masukan(f: dict):
+    if langsung(f) and perlu_dipotong(f["url"]):
+        return ["-reconnect", "1", "-reconnect_delay_max", "4",
+                "-i", Perantara.buat(f["url"], {"User-Agent": UA, **f.get("_hdr", {})})]
     hdr = {"User-Agent": UA, **f.get("_hdr", {})}
     baris = "".join(f"{k}: {v}\r\n" for k, v in hdr.items() if k.lower() != "user-agent")
     a = ["-user_agent", hdr["User-Agent"]]
@@ -510,33 +598,50 @@ async def alirkan_ffmpeg(args: list, nama: str):
     if not exe:
         return galat(500, "ffmpeg tidak tersedia di server ini.")
     # ffmpeg statis + modul gconv milik sistem = crash saat membaca MPEG-TS (HLS). Arahkan ke folder kosong.
-    env = {**os.environ, "GCONV_PATH": "/tmp/sedot-tanpa-gconv"}
-    proc = await asyncio.create_subprocess_exec(
-        exe, "-hide_banner", "-loglevel", "error", "-nostdin", *args,
-        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, env=env)
+    env = {**os.environ, "GCONV_PATH": str(TMP / "sedot-tanpa-gconv")}
+    # Popen + thread, bukan subprocess asyncio: event loop `uvicorn --reload` di Windows tidak mendukungnya
+    proc = subprocess.Popen([exe, "-hide_banner", "-loglevel", "error", "-nostdin", *args], env=env, bufsize=0,
+                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    catatan = []
+
+    def kuras():  # stderr dikuras terus supaya ffmpeg tidak macet
+        catatan.append(proc.stderr.read().decode(errors="ignore")[-300:])
+        proc.stderr.close()
+
+    penguras = threading.Thread(target=kuras, daemon=True)
+    penguras.start()
+
+    def tutup():
+        if proc.poll() is None:
+            proc.kill()
+        proc.wait()
+        penguras.join(2)
+        proc.stdout.close()
+
+    baca = asyncio.create_task(asyncio.to_thread(proc.stdout.read, 65536))
     try:
-        awal = await asyncio.wait_for(proc.stdout.read(65536), timeout=50)
+        awal = await asyncio.wait_for(asyncio.shield(baca), timeout=50)
     except asyncio.TimeoutError:
         proc.kill()
-        await proc.wait()
+        await baca
+        await asyncio.to_thread(tutup)
         return galat(504, "Server sumber terlalu lama mengirim data. Coba lagi.")
     if not awal:
-        err = (await proc.stderr.read()).decode(errors="ignore")[-300:]
-        await proc.wait()
-        return galat(502, "Gagal memproses media. Coba kualitas lain.", err)
+        await asyncio.to_thread(proc.wait)
+        await asyncio.to_thread(tutup)
+        return galat(502, "Gagal memproses media. Coba kualitas lain.", "".join(catatan))
 
     async def isi():
         try:
             yield awal
-            while True:
-                c = await proc.stdout.read(65536)
-                if not c:
-                    break
+            while c := await asyncio.to_thread(proc.stdout.read, 65536):
                 yield c
+            if await asyncio.to_thread(proc.wait) != 0:  # putuskan koneksi, supaya file terpotong tidak dianggap selesai
+                raise RuntimeError("ffmpeg berhenti di tengah")
         finally:
-            if proc.returncode is None:
+            if proc.poll() is None:
                 proc.kill()
-            await proc.wait()
+            threading.Thread(target=tutup, daemon=True).start()
 
     ext = nama.rsplit(".", 1)[-1]
     return StreamingResponse(isi(), media_type=TIPE.get(ext, "application/octet-stream"),
@@ -544,6 +649,161 @@ async def alirkan_ffmpeg(args: list, nama: str):
 
 
 FRAG = ["-movflags", "frag_keyframe+empty_moov+default_base_moof", "-f", "mp4", "pipe:1"]
+
+
+# ---------- Spotify ----------
+# Audio di Spotify dienkripsi DRM dan tidak disentuh sama sekali. Tapi kebanyakan podcast juga diterbitkan
+# pembuatnya lewat RSS publik (file MP3 biasa, memang untuk diunduh aplikasi podcast). Sedot mencari RSS itu
+# lewat direktori Apple Podcasts, lalu mengambil episodenya langsung dari penerbit.
+
+RSS_MAKS = 25 * 1024 * 1024
+ITUNES = "{http://www.itunes.com/dtds/podcast-1.0.dtd}"
+
+
+async def hanya_publik(req: httpx.Request):
+    """Alamat di RSS ditulis orang lain, jadi tolak yang mengarah ke jaringan dalam (dicek di setiap redirect)."""
+    if req.url.scheme not in ("http", "https"):
+        raise httpx.RequestError("skema tidak didukung", request=req)
+    alamat = await asyncio.to_thread(socket.getaddrinfo, req.url.host, None)
+    if not alamat or any(not ipaddress.ip_address(x[4][0].split("%")[0]).is_global for x in alamat):
+        raise httpx.RequestError("alamat bukan publik", request=req)
+
+
+def klien_publik(baca=30.0):
+    return httpx.AsyncClient(follow_redirects=True, timeout=httpx.Timeout(12.0, read=baca),
+                             headers={"User-Agent": UA}, event_hooks={"request": [hanya_publik]})
+
+
+def ratakan(s: str) -> str:
+    return " ".join(re.findall(r"\w+", html.unescape(s or "").lower()))
+
+
+def meta_og(teks: str, nama: str) -> str:
+    m = re.search(r'<meta property="og:' + nama + r'" content="([^"]*)"', teks)
+    return html.unescape(m.group(1)) if m else ""
+
+
+def detik(s):
+    try:
+        n = 0
+        for b in (s or "").strip().split(":"):
+            n = n * 60 + int(float(b))
+        return n or None
+    except ValueError:
+        return None
+
+
+async def baca_spotify(url: str) -> dict:
+    """Judul, sampul, dan jenis konten dari halaman publik Spotify."""
+    async with httpx.AsyncClient(timeout=12, follow_redirects=True, headers={"User-Agent": "Mozilla/5.0"}) as c:
+        if (urllib.parse.urlparse(url).hostname or "").endswith("spotify.link"):
+            r = await c.get(url)
+            url = str(r.url)
+        m = re.search(r"/(track|album|playlist|artist|episode|show)/([A-Za-z0-9]{22})", url)
+        if not m:
+            return {}
+        jenis, asli = m.group(1), f"https://open.spotify.com/{m.group(1)}/{m.group(2)}"
+        hal, oe = await asyncio.gather(c.get(asli), c.get("https://open.spotify.com/oembed", params={"url": asli}),
+                                       return_exceptions=True)
+    teks = hal.text if isinstance(hal, httpx.Response) and hal.status_code == 200 else ""
+    try:
+        oe = oe.json() if isinstance(oe, httpx.Response) and oe.status_code == 200 else {}
+    except ValueError:
+        oe = {}
+    ket = meta_og(teks, "description")
+    return {"jenis": jenis, "url": asli, "judul": meta_og(teks, "title") or oe.get("title") or "",
+            "sampul": meta_og(teks, "image") or oe.get("thumbnail_url"), "ket": ket}
+
+
+async def cari_rss(c: httpx.AsyncClient, acara: str) -> list:
+    """Alamat RSS untuk acara yang namanya persis sama."""
+    r = await c.get("https://itunes.apple.com/search", params={"media": "podcast", "entity": "podcast", "limit": 15, "term": acara})
+    r.raise_for_status()
+    cocok = [x["feedUrl"] for x in r.json().get("results", [])
+             if x.get("feedUrl") and ratakan(x.get("collectionName")) == ratakan(acara)]
+    return list(dict.fromkeys(cocok))[:3]
+
+
+async def baca_rss(c: httpx.AsyncClient, alamat: str) -> list:
+    isi = bytearray()
+    async with c.stream("GET", alamat) as r:
+        r.raise_for_status()
+        async for b in r.aiter_bytes():
+            isi += b
+            if len(isi) > RSS_MAKS:
+                raise ValueError("RSS terlalu besar")
+    hasil = []
+    for it in (await asyncio.to_thread(ET.fromstring, bytes(isi))).iter("item"):
+        enc = it.find("enclosure")
+        u = enc.get("url") if enc is not None else None
+        if not u or not (enc.get("type") or "audio").startswith("audio"):
+            continue
+        kunci = (it.findtext("guid") or u).strip()
+        ukuran = enc.get("length") or ""
+        hasil.append({"id": hashlib.sha1(kunci.encode()).hexdigest()[:12], "url": u.strip(),
+                      "judul": html.unescape((it.findtext("title") or "").strip()),
+                      "durasi": detik(it.findtext(ITUNES + "duration")),
+                      "ukuran": int(ukuran) if ukuran.isdigit() and int(ukuran) > 100000 else None,
+                      "ext": "m4a" if "mp4" in (enc.get("type") or "") or "m4a" in (enc.get("type") or "") else "mp3"})
+    return hasil
+
+
+async def cari_podcast(sp: dict) -> tuple:
+    """(nama acara, daftar episode) dari RSS publik; daftar kosong kalau podcast ini tidak punya."""
+    acara = sp["judul"] if sp["jenis"] == "show" else sp["ket"].split(" · ")[0].strip()
+    if not acara:
+        return "", []
+    async with klien_publik() as c:
+        for alamat in await cari_rss(c, acara):
+            try:
+                eps = await baca_rss(c, alamat)
+            except Exception:
+                continue
+            if sp["jenis"] == "episode":
+                eps = [e for e in eps if ratakan(e["judul"]) == ratakan(sp["judul"])][:1]
+            if eps:
+                return acara, eps[:10]
+    return acara, []
+
+
+async def info_spotify(url: str):
+    try:
+        sp = await baca_spotify(url)
+    except Exception as e:
+        return galat(502, "Spotify tidak merespons. Coba lagi.", str(e)[:200])
+    if not sp.get("judul"):
+        return galat(422, "Konten Spotify ini tidak ditemukan. Periksa lagi linknya.")
+    dasar = {"ok": True, "platform": "spotify", "jenis": sp["jenis"], "url": sp["url"], "title": sp["judul"],
+             "thumbnail": sp["sampul"], "uploader": None, "duration": None, "video": [], "audio": []}
+    if sp["jenis"] not in ("episode", "show"):
+        dasar["uploader"] = sp["ket"].split(" · ")[0] if sp["jenis"] == "track" and " · " in sp["ket"] else None
+        return dasar | {"blocked": "Lagu di Spotify dikunci DRM, jadi Sedot tidak mengunduhnya. "
+                                   "Yang bisa disedot dari Spotify adalah podcast yang diterbitkan bebas oleh pembuatnya."}
+    try:
+        acara, eps = await asyncio.wait_for(cari_podcast(sp), timeout=45)
+    except Exception as e:
+        return galat(502, "Direktori podcast sedang tidak bisa dihubungi. Coba lagi.", str(e)[:200])
+    if not eps:
+        return dasar | {"uploader": acara or None,
+                        "blocked": "Podcast ini tidak ditemukan di RSS publik. Kemungkinan hanya tayang di Spotify, jadi tidak bisa diunduh."}
+    if sp["jenis"] == "episode":
+        dasar |= {"uploader": acara, "duration": eps[0]["durasi"]}
+    return dasar | {"audio": [{"id": "p:" + e["id"], "ext": e["ext"], "size": e["ukuran"],
+                               "label": e["ext"].upper() if sp["jenis"] == "episode" else e["judul"],
+                               "note": "file asli penerbit" if sp["jenis"] == "episode" else None,
+                               "duration": e["durasi"]} for e in eps]}
+
+
+async def unduh_podcast(url: str, kode: str):
+    try:
+        sp = await baca_spotify(url)
+        _, eps = await asyncio.wait_for(cari_podcast(sp), timeout=45) if sp.get("jenis") in ("episode", "show") else ("", [])
+    except Exception as e:
+        return galat(502, "Podcast ini sedang tidak bisa diambil. Coba lagi.", str(e)[:200])
+    ep = next((e for e in eps if e["id"] == kode), None)
+    if not ep:
+        return galat(410, "Episode ini sudah tidak tersedia. Muat ulang info linknya.")
+    return await alirkan_langsung({"url": ep["url"]}, nama_file(ep["judul"], ep["ext"]), klien_publik(60.0))
 
 
 # ---------- Rute ----------
@@ -564,24 +824,14 @@ async def info(request: Request, url: str = ""):
         return galat(429, "Terlalu banyak permintaan. Tunggu beberapa menit lalu coba lagi.")
 
     if plat == "spotify":
-        data = {}
-        try:
-            async with httpx.AsyncClient(timeout=10, headers={"User-Agent": UA}) as c:
-                r = await c.get("https://open.spotify.com/oembed", params={"url": url})
-                if r.status_code == 200:
-                    data = r.json()
-        except Exception:
-            pass
-        return {"ok": True, "platform": "spotify", "url": url, "title": data.get("title") or "Konten Spotify",
-                "thumbnail": data.get("thumbnail_url"), "uploader": None, "duration": None, "video": [], "audio": [],
-                "blocked": "Musik dan podcast Spotify dilindungi DRM (enkripsi hak cipta), jadi Sedot tidak bisa dan tidak akan mengunduhnya. Dengarkan langsung di Spotify, atau pakai fitur unduh offline Spotify Premium."}
+        return await info_spotify(url)
 
     try:
         data = await asyncio.wait_for(asyncio.to_thread(baca_link, url), timeout=55)
     except asyncio.TimeoutError:
         return galat(504, f"{NAMA[plat]} terlalu lama merespons. Coba lagi.")
     except Exception as e:
-        return galat(422, pesan_error(e, plat), ringkas_detail(e))
+        return galat(422, pesan_error(e, plat), ringkas_detail(e), kode_error(e))
 
     pilihan = susun_pilihan(data)
     if not pilihan["video"] and not pilihan["audio"]:
@@ -604,8 +854,14 @@ async def download(request: Request, url: str = "", opt: str = "", t: str = ""):
 async def _download(request: Request, url: str, opt: str):
     url = ambil_link(url)
     plat = platform_dari(url)
-    if not plat or plat == "spotify":
+    if not plat:
         return galat(400, "Link tidak didukung.")
+    if plat == "spotify":
+        if not re.fullmatch(r"p:[0-9a-f]{12}", opt):
+            return galat(400, "Lagu Spotify tidak bisa diunduh.")
+        if kebanyakan(request):
+            return galat(429, "Terlalu banyak permintaan. Tunggu beberapa menit lalu coba lagi.")
+        return await unduh_podcast(url, opt[2:])
     if not re.fullmatch(r"(d|h|a3):[\w.\-]+|m:[\w.\-]+\+[\w.\-]+", opt):
         return galat(400, "Pilihan format tidak valid.")
     if kebanyakan(request):
@@ -643,10 +899,10 @@ async def _download(request: Request, url: str, opt: str):
     if not f:
         return galat(410, "Format ini sudah tidak tersedia. Muat ulang info videonya.")
     return await alirkan_ffmpeg([*masukan(f), "-vn", "-c:a", "libmp3lame", "-b:a", "192k",
-                                 "-metadata", f"title={judul[:120]}", "-f", "mp3", "pipe:1"], nama_file(judul, "mp3"))
+                                 "-metadata", f"title={judul[:120]}",
+                                 "-metadata", f"artist={(data.get('uploader') or data.get('channel') or '')[:120]}", "-f", "mp3", "pipe:1"], nama_file(judul, "mp3"))
 
 
-@app.get("/")
-def beranda():
-    p = ROOT / "public" / "index.html"
-    return FileResponse(p) if p.exists() else RedirectResponse("/index.html")
+# Di Vercel folder public/ disajikan CDN; mount ini untuk menjalankan lokal. Harus paling akhir.
+if (ROOT / "public").is_dir():
+    app.mount("/", StaticFiles(directory=ROOT / "public", html=True))

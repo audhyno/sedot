@@ -1,0 +1,10 @@
+{
+  "name": "sedot-gelas",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild gelas.js --bundle --minify --format=esm --target=es2021 --outfile=../public/gelas.js"
+  },
+  "dependencies": { "three": "0.188.0" },
+  "devDependencies": { "esbuild": "^0.25.0" }
+}

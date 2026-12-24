@@ -2,7 +2,7 @@
 
 Dokumen ini merangkum cara Sedot dibangun, keputusan teknis yang sudah diambil beserta alasannya, hasil uji, dan pekerjaan yang tersisa. Baca seluruhnya sebelum mengubah kode. Banyak hal di sini ditemukan lewat uji coba dan tidak kelihatan dari kodenya saja.
 
-Terakhir diperbarui: 15 Desember 2026, commit `9040564`.
+Terakhir diperbarui: 24 Desember 2026.
 
 ## Ringkasan
 
@@ -25,7 +25,7 @@ Sedot adalah web pengunduh video dan audio dari link media sosial. Pengguna mene
 
 ## Batas etika yang sudah diputuskan (jangan dilanggar)
 
-1. **Spotify tidak diunduh.** Musik dan podcast Spotify dilindungi DRM. Sedot hanya mengambil judul dan sampul lewat oEmbed resmi (`https://open.spotify.com/oembed`) dan menampilkan tombol "Buka di Spotify".
+1. **Lagu Spotify tidak diunduh.** Audio di Spotify dilindungi DRM dan tidak disentuh; jangan pula mencarikan salinannya di situs lain. Yang didukung hanya **podcast** yang juga diterbitkan pembuatnya lewat RSS publik: Sedot mencari RSS itu di direktori Apple Podcasts (nama acara dan judul episode harus sama persis), lalu mengambil MP3 dari penerbit.
 2. **Blokir bot YouTube tidak diakali.** Jangan ganti-ganti `player_client` yt-dlp, memakai proxy residensial, atau trik lain untuk menembus "Sign in to confirm you're not a bot". Satu percobaan memutar player client sudah ditolak sebagai akses tanpa izin, dan kodenya sudah dihapus.
 3. **Jangan memakai endpoint situs downloader pihak ketiga** (misalnya youtubeultra.com dan sejenisnya). Pemilik sempat mengusulkannya dan sudah ditolak. Alasannya: itu API tidak resmi milik orang lain yang dipakai tanpa izin, intinya tetap mengakali blokir YouTube, tidak stabil, dan link pengguna jadi lewat server yang tidak jelas.
 4. **Cookie akun tidak boleh lewat chat atau masuk repo.** Cookie setara akses login. Pemilik harus menempelkannya sendiri di Environment Variables Vercel.
@@ -39,27 +39,32 @@ Sedot adalah web pengunduh video dan audio dari link media sosial. Pengguna mene
 | Facebook | OK | 1080p hasil gabung DASH video + audio (7,7 MB) | `https://www.facebook.com/cnn/videos/10155529876156509/` |
 | X / Twitter | OK | 720p langsung (1,4 MB), MP3 dari HLS audio (374 KB) | `https://x.com/historyinmemes/status/1790637656616943991` |
 | Pinterest | OK | HLS ke MP4, 16,9 MB dalam 2,2 detik | `https://www.pinterest.com/pin/664281013778109217/` |
-| Spotify | Judul + sampul saja | Tidak (DRM, sengaja) | `https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT` |
-| YouTube | **Gagal**: "Sign in to confirm you're not a bot" (IP server cloud diblokir) | Belum bisa diuji di server | `https://www.youtube.com/watch?v=jNQXAC9IVRw` |
+| Spotify | Lagu: judul + sampul. Podcast: episode dan daftar 10 episode terbaru | Podcast saja, MP3 dari RSS penerbit | `https://open.spotify.com/show/1VXcH8QHkjRcTCEd88U3ti` |
+| YouTube | Di Vercel **gagal** ("Sign in to confirm you're not a bot"). Di komputer rumah OK (diuji 24 Des 2026) | Di komputer rumah OK sampai 2160p, MP3, M4A | `https://www.youtube.com/watch?v=jNQXAC9IVRw` |
 
 Link uji X `twitter.com/starwars/status/665052190608723968` sudah mati (amplify), jadi jangan dipakai.
 
 ## Struktur file
 
 ```
-app.py             Backend FastAPI (sekitar 650 baris): baca link, pilih format, alirkan file
-public/index.html  Seluruh UI: HTML + CSS + JS murni, tanpa build step (sekitar 600 baris)
+app.py             Backend FastAPI: baca link, podcast Spotify, pilih format, alirkan file
+public/index.html  Kerangka halaman
+public/gaya.css    Gaya. Seluruh warna halaman ikut variabel --rasa, yang berganti per platform
+public/app.js      Logika halaman: info, unduhan dengan progres asli, riwayat, tema
+public/gelas.js    HASIL BUILD gelas boba 3D. Jangan disunting; ubah gelas/gelas.js lalu `cd gelas && npm i && npm run build`
+gelas/             Sumber gelas 3D (three.js, esbuild). Hasil build ikut di-commit karena Vercel tidak membangunnya
+Sedot.bat          Menjalankan Sedot di Windows dengan klik dua kali
 requirements.txt   fastapi, httpx, yt-dlp[default], imageio-ffmpeg==0.6.0, deno
 .python-version    3.12 (versi Python di Vercel)
 README.md          Dokumentasi untuk manusia, termasuk cara memasang cookie YouTube
 AGENTS.md          Dokumen ini (CLAUDE.md hanya mengimpor file ini)
 ```
 
-Vercel menyajikan `public/` lewat CDN di path root (`/` → `public/index.html`). Rute `GET /` di FastAPI hanya cadangan untuk menjalankan lokal. Tidak ada `vercel.json`. Durasi maksimum function memakai default Fluid compute (sekitar 300 detik).
+Vercel menyajikan `public/` lewat CDN di path root (`/` → `public/index.html`). Mount `StaticFiles` di akhir `app.py` hanya untuk menjalankan lokal. Tidak ada `vercel.json`. Durasi maksimum function memakai default Fluid compute (sekitar 300 detik).
 
 ## API
 
-Semua respons error berbentuk `{"ok": false, "error": "<pesan Indonesia untuk pengguna>", "detail": "<pesan teknis>"}`.
+Semua respons error berbentuk `{"ok": false, "error": "<pesan Indonesia untuk pengguna>", "detail": "<pesan teknis>", "kode": ""}`. `kode` bernilai `youtube_blokir` kalau YouTube menolak server.
 
 - `GET /api/health` → `{ok, yt_dlp, ffmpeg, deno, youtube_cookies}`. Nilai `deno: false` itu normal pada instance baru, karena deno baru diunduh saat ada link YouTube.
 - `GET /api/info?url=` → `{ok, platform, url, title, uploader, duration, thumbnail, width, height, video: [...], audio: [...]}`. Untuk Spotify ada field `blocked` berisi penjelasan DRM dan daftar `video`/`audio` kosong. `url` boleh berupa teks bagikan yang mengandung link, karena link pertama akan diambil.
@@ -72,6 +77,7 @@ Kode `opt` (divalidasi dengan regex `(d|h|a3):[\w.\-]+|m:[\w.\-]+\+[\w.\-]+`):
 | `d:<format_id>` | Langsung | httpx stream. Untuk `*.googlevideo.com` diambil per 10 MB dengan header Range (`POTONGAN`) supaya tidak diperlambat |
 | `h:<format_id>` | HLS ke MP4 | `ffmpeg -c copy -bsf:a aac_adtstoasc` lalu fragmented MP4 ke stdout |
 | `m:<video_id>+<audio_id>` | Gabung | ffmpeg dengan 2 input, `-map 0:v:0 -map 1:a:0 -c copy` lalu fragmented MP4 |
+| `p:<hash>` | Episode podcast | MP3 dari RSS penerbit. `klien_publik()` menolak alamat jaringan dalam di setiap redirect, karena isi RSS ditulis orang lain |
 | `a3:<format_id>` | MP3 | `ffmpeg -vn -c:a libmp3lame -b:a 192k -f mp3` |
 
 ## Alur penting
@@ -80,7 +86,9 @@ Kode `opt` (divalidasi dengan regex `(d|h|a3):[\w.\-]+|m:[\w.\-]+\+[\w.\-]+`):
 2. `/api/download` **mengekstrak ulang** link-nya, lalu mencari `format_id` yang diminta. Ini disengaja: URL YouTube terikat ke IP yang mengekstrak, dan cara ini tidak butuh secret untuk menandatangani URL. Konsekuensinya, unduhan baru mulai 3–15 detik setelah tombol ditekan.
 3. Header HTTP dan cookie setiap format disimpan di `f["_hdr"]` (diambil dari `ydl.cookiejar.get_cookie_header(url)`), lalu diteruskan ke httpx atau ke ffmpeg (`-user_agent`, `-headers`). File TikTok biasanya hanya mau dikirim kalau cookie dari halaman videonya ikut.
 4. Sebelum mengirim respons, `alirkan_ffmpeg` membaca 64 KB pertama dari ffmpeg (timeout 50 detik). Kalau ffmpeg gagal, server masih bisa membalas JSON error, bukan file rusak.
-5. Di browser, unduhan berjalan lewat iframe tersembunyi. Halaman memeriksa cookie `sedot_dl` setiap 400 ms untuk menandai "Diunduh". Kalau iframe memuat JSON error, isinya dibaca dan ditampilkan di bawah tombol. Ada juga link cadangan "Buka di tab baru".
+5. Di browser, file dibaca lewat `fetch` supaya progresnya asli, lalu disimpan sebagai blob. Tanpa `Content-Length` (hasil ffmpeg), progres memakai perkiraan ukuran dan ditahan di 97%. File di atas 600 MB diserahkan langsung ke browser.
+6. Kalau ffmpeg gagal di tengah, server memutus koneksi supaya file terpotong tidak dianggap selesai.
+7. Gelas 3D adalah hiasan: `mode('cari'|'unduh'|'macet'|'diam')` dan `isi(0..1)` dipanggil dari `app.js`. Halaman tetap berfungsi tanpa WebGL.
 
 ## Logika pemilihan format (`susun_pilihan`)
 
@@ -101,7 +109,10 @@ Kode `opt` (divalidasi dengan regex `(d|h|a3):[\w.\-]+|m:[\w.\-]+\+[\w.\-]+`):
 6. **Streaming respons di atas 4,5 MB berjalan di Vercel Python** (StreamingResponse, sudah diuji sampai 16,9 MB). Vercel mengompres respons `application/octet-stream`. Jadi kalau menguji dengan data nol, byte yang diterima akan kecil sekali karena terkompresi, bukan terpotong.
 7. **Folder yang bisa ditulis hanya `/tmp`.** `DENO_DIR`, `XDG_CACHE_HOME`, dan cache yt-dlp diarahkan ke sana.
 8. Biner yang kehilangan izin eksekusi disalin ke `/tmp` lalu di-`chmod` (`bisa_jalan()`).
-9. Pembatas laju: 40 permintaan per 10 menit per IP (`x-forwarded-for`). Hitungannya di memori dan per instance, jadi bukan pembatas global.
+9. **ffmpeg dijalankan dengan `subprocess.Popen` + thread, bukan subprocess asyncio.** `uvicorn --reload` di Windows memakai event loop yang tidak mendukungnya.
+10. **ffmpeg membaca googlevideo lewat `Perantara`** (server kecil di 127.0.0.1 yang mengambil per 10 MB dengan Range). Tanpa itu, video 42 MB butuh lebih dari 150 detik; dengan itu 14 detik.
+11. Audio stereo didahulukan (`mutu_audio`). Trek 5.1 YouTube bitrate-nya lebih tinggi tapi bisa bisu di HP.
+12. Pembatas laju: 40 permintaan per 10 menit per IP (`x-forwarded-for`). Hitungannya di memori dan per instance, jadi bukan pembatas global.
 
 ## YouTube: status dan pekerjaan yang tersisa
 
@@ -140,7 +151,6 @@ Pola uji yang dipakai selama pengembangan:
 
 ## Ide lanjutan (belum dikerjakan)
 
-- Progres unduhan yang lebih informatif (saat ini hanya "Menyiapkan" lalu "Diunduh").
 - Perkiraan ukuran yang lebih akurat untuk format yang hanya punya `tbr`.
 - Proxy thumbnail kalau ada CDN yang menolak hotlink (saat ini hanya ada gambar pengganti berwarna platform).
 - Instagram dan platform lain belum didukung karena tidak diminta. Kalau ditambah, perbarui `platform_dari()` di backend dan `platform()` di frontend secara bersamaan.

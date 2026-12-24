@@ -11,7 +11,8 @@ Web pengunduh video dan audio dari link media sosial. Tempel link dari **YouTube
 - Video HD YouTube otomatis digabung dengan audionya (ffmpeg, tanpa encode ulang)
 - Audio saja: MP3 192 kbps atau M4A kualitas asli
 - TikTok: diutamakan versi tanpa watermark kalau tersedia
-- Link Spotify dikenali dan ditampilkan info lagunya, tapi **tidak diunduh** karena dilindungi DRM
+- Podcast Spotify: episode yang juga diterbitkan pembuatnya lewat RSS publik bisa diunduh sebagai MP3. **Lagu tidak diunduh** karena dilindungi DRM
+- Progres unduhan asli, digambarkan sebagai segelas boba 3D yang tersedot habis
 - Riwayat link terakhir (disimpan di browser), mode gelap, nyaman di HP
 - File dialirkan langsung ke browser, tidak disimpan di server
 
@@ -19,13 +20,15 @@ Web pengunduh video dan audio dari link media sosial. Tempel link dari **YouTube
 
 | Bagian | Isi |
 | --- | --- |
-| `public/index.html` | Tampilan web (HTML, CSS, JS murni) |
+| `public/` | Tampilan web (HTML, CSS, JS murni). `gelas.js` dibangun dari folder `gelas/` dengan `npm run build` |
 | `app.py` | Backend FastAPI: `GET /api/info`, `GET /api/download`, `GET /api/health` |
 | `requirements.txt` | yt-dlp (membaca link), imageio-ffmpeg (menggabung dan konversi), deno (dibutuhkan yt-dlp untuk YouTube) |
 
 `/api/info?url=...` membaca info video dan daftar kualitas. `/api/download?url=...&opt=...` mengambil ulang link aslinya lalu mengalirkan file ke browser. Opsi `d:` langsung, `m:` gabung video + audio, `h:` HLS ke MP4, `a3:` ke MP3.
 
 ## Jalankan di komputer sendiri
+
+Di Windows: pasang [Python](https://www.python.org/downloads/), lalu klik dua kali `Sedot.bat`. Browser terbuka sendiri di http://127.0.0.1:8000. Cara manual:
 
 ```bash
 python -m venv .venv
@@ -62,15 +65,15 @@ Cookie biasanya kedaluwarsa setelah beberapa minggu. Kalau YouTube mulai menolak
 | Facebook | ya | ya, sampai 1080p (digabung) | MP3, M4A |
 | X / Twitter | ya | ya, sampai 720p | MP3 |
 | Pinterest | ya | ya, HLS ke MP4 (16,9 MB dalam 2 detik) | MP3 |
-| YouTube | diblokir tanpa cookie akun | perlu cookie akun, atau jalankan lokal | perlu cookie akun, atau jalankan lokal |
-| Spotify | judul dan sampul saja | tidak (DRM) | tidak (DRM) |
+| YouTube | diblokir tanpa cookie akun. Di komputer rumah jalan | perlu cookie akun, atau jalankan lokal (sampai 2160p) | perlu cookie akun, atau jalankan lokal |
+| Spotify | ya | tidak | podcast dengan RSS publik saja, lagu tidak (DRM) |
 
 ## Batasan
 
 - Hanya konten **publik** yang bisa ditonton tanpa login.
 - **YouTube di versi online diblokir kecuali diberi cookie akun.** YouTube menolak alamat IP server cloud seperti Vercel dengan pesan "Sign in to confirm you're not a bot". Sedot tidak mengakali blokir itu dengan trik atau layanan pihak ketiga. Pilihannya: pasang cookie akun cadangan (lihat di atas), atau jalankan Sedot di komputer sendiri karena dari IP rumahan biasanya lancar.
 - Satu unduhan dibatasi sekitar 5 menit proses di server. Video yang sangat panjang dalam kualitas tinggi bisa terputus.
-- Spotify tidak didukung karena DRM.
+- Lagu Spotify tidak didukung karena DRM. Podcast yang hanya tayang di Spotify juga tidak bisa.
 
 ## Etika
 
