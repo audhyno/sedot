@@ -12,7 +12,7 @@ Web pengunduh video dan audio dari link media sosial. Tempel link dari **YouTube
 - Audio saja: MP3 192 kbps atau M4A kualitas asli
 - TikTok: diutamakan versi tanpa watermark kalau tersedia
 - Podcast Spotify: episode yang juga diterbitkan pembuatnya lewat RSS publik bisa diunduh sebagai MP3. **Lagu tidak diunduh** karena dilindungi DRM
-- Progres unduhan asli, digambarkan sebagai segelas boba 3D yang tersedot habis
+- Progres unduhan yang asli dan bisa dibatalkan
 - Riwayat link terakhir (disimpan di browser), mode gelap, nyaman di HP
 - File dialirkan langsung ke browser, tidak disimpan di server
 
@@ -20,7 +20,7 @@ Web pengunduh video dan audio dari link media sosial. Tempel link dari **YouTube
 
 | Bagian | Isi |
 | --- | --- |
-| `public/` | Tampilan web (HTML, CSS, JS murni). `gelas.js` dibangun dari folder `gelas/` dengan `npm run build` |
+| `public/` | Tampilan web (HTML, CSS, JS murni). |
 | `app.py` | Backend FastAPI: `GET /api/info`, `GET /api/download`, `GET /api/health` |
 | `requirements.txt` | yt-dlp (membaca link), imageio-ffmpeg (menggabung dan konversi), deno (dibutuhkan yt-dlp untuk YouTube) |
 

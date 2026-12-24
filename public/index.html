@@ -9,7 +9,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23ff9a3d'/%3E%3Cpath d='M32 14v26m-11-11 11 11 11-11M19 49h26' stroke='%231b1a17' stroke-width='6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400..700&family=Sour+Gummy:wdth,wght@100..125,500..900&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400..700&family=Sour+Gummy:wght@600..800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/gaya.css">
 <script>try{var t=JSON.parse(localStorage.getItem('sedot-tema'));document.documentElement.dataset.tema=t||(matchMedia('(prefers-color-scheme: dark)').matches?'gelap':'terang')}catch(e){document.documentElement.dataset.tema='terang'}</script>
 </head>
@@ -22,10 +22,9 @@
 </header>
 
 <main>
-<div class="meja">
-  <div class="kiri">
+<div class="alat">
     <div class="sapa">
-      <h1><span>Tempel link,</span> sedot videonya.</h1>
+      <h1>Tempel link, sedot videonya.</h1>
       <p>Simpan video dan suara dari TikTok, Facebook, X, Pinterest, YouTube, dan podcast Spotify. Gratis, tanpa daftar.</p>
     </div>
     <form id="form" novalidate>
@@ -40,14 +39,12 @@
     </form>
     <div id="hasil" aria-live="polite"></div>
     <div id="riwayat"></div>
-  </div>
-  <div class="panggung" aria-hidden="true"><canvas id="gelas"></canvas></div>
 </div>
 
 <section class="menu" id="menu"><div class="lebar">
-  <h2>Menu hari ini</h2>
+  <h2>Yang bisa disedot</h2>
   <p class="sub">Selama kontennya publik dan bisa dibuka tanpa login.</p>
-  <ul><li class="r-youtube"><span class="biji"><svg class="ik " aria-hidden="true"><use href="#i-youtube"/></svg></span><h3>YouTube</h3><p>Video dan Shorts sampai 2160p, MP3, M4A</p><p class="st"><span id="yt-ket">Hanya dari Sedot di laptop. <a href="#laptop">Cara pasang</a></span></p></li><li class="r-tiktok"><span class="biji"><svg class="ik " aria-hidden="true"><use href="#i-tiktok"/></svg></span><h3>TikTok</h3><p>Video tanpa watermark kalau tersedia, MP3</p></li><li class="r-facebook"><span class="biji"><svg class="ik " aria-hidden="true"><use href="#i-facebook"/></svg></span><h3>Facebook</h3><p>Video dan Reels publik sampai 1080p, MP3</p></li><li class="r-x"><span class="biji"><svg class="ik " aria-hidden="true"><use href="#i-x"/></svg></span><h3>X</h3><p>Video dan GIF dari postingan publik, MP3</p></li><li class="r-pinterest"><span class="biji"><svg class="ik " aria-hidden="true"><use href="#i-pinterest"/></svg></span><h3>Pinterest</h3><p>Pin video, termasuk link pin.it, MP3</p></li><li class="r-spotify"><span class="biji"><svg class="ik " aria-hidden="true"><use href="#i-spotify"/></svg></span><h3>Spotify</h3><p>Episode podcast yang diterbitkan bebas, MP3</p><p class="st">Podcast saja. Lagu dikunci DRM</p></li></ul>
+  <ul><li class="r-youtube"><span class="biji"><svg class="ik " aria-hidden="true"><use href="#i-youtube"/></svg></span><h3>YouTube</h3><p>Video dan Shorts sampai 2160p, MP3, M4A</p><p class="st"><span id="yt-ket">Hanya dari Sedot di laptop. <a href="#laptop">Cara pasang</a></span></p></li><li class="r-tiktok"><span class="biji"><svg class="ik " aria-hidden="true"><use href="#i-tiktok"/></svg></span><h3>TikTok</h3><p>Video tanpa watermark kalau tersedia, MP3</p></li><li class="r-facebook"><span class="biji"><svg class="ik " aria-hidden="true"><use href="#i-facebook"/></svg></span><h3>Facebook</h3><p>Video dan Reels publik sampai 1080p, MP3</p></li><li class="r-x"><span class="biji"><svg class="ik " aria-hidden="true"><use href="#i-x"/></svg></span><h3>X</h3><p>Video dan GIF dari postingan publik, MP3</p></li><li class="r-pinterest"><span class="biji"><svg class="ik " aria-hidden="true"><use href="#i-pinterest"/></svg></span><h3>Pinterest</h3><p>Pin video, termasuk link pin.it, MP3</p></li><li class="r-spotify"><span class="biji"><svg class="ik " aria-hidden="true"><use href="#i-spotify"/></svg></span><h3>Spotify</h3><p>Episode podcast yang juga terbit di RSS publik, MP3</p><p class="st">Lagu tidak bisa, dikunci DRM</p></li></ul>
 </div></section>
 
 <section class="laptop" id="laptop"><div class="lebar">

@@ -2,7 +2,7 @@
 
 Dokumen ini merangkum cara Sedot dibangun, keputusan teknis yang sudah diambil beserta alasannya, hasil uji, dan pekerjaan yang tersisa. Baca seluruhnya sebelum mengubah kode. Banyak hal di sini ditemukan lewat uji coba dan tidak kelihatan dari kodenya saja.
 
-Terakhir diperbarui: 24 Desember 2026.
+Terakhir diperbarui: 25 Desember 2026.
 
 ## Ringkasan
 
@@ -49,10 +49,8 @@ Link uji X `twitter.com/starwars/status/665052190608723968` sudah mati (amplify)
 ```
 app.py             Backend FastAPI: baca link, podcast Spotify, pilih format, alirkan file
 public/index.html  Kerangka halaman
-public/gaya.css    Gaya. Seluruh warna halaman ikut variabel --rasa, yang berganti per platform
+public/gaya.css    Gaya. Latar memakai versi pucat dari --rasa, warna aksen per platform
 public/app.js      Logika halaman: info, unduhan dengan progres asli, riwayat, tema
-public/gelas.js    HASIL BUILD gelas boba 3D. Jangan disunting; ubah gelas/gelas.js lalu `cd gelas && npm i && npm run build`
-gelas/             Sumber gelas 3D (three.js, esbuild). Hasil build ikut di-commit karena Vercel tidak membangunnya
 Sedot.bat          Menjalankan Sedot di Windows dengan klik dua kali
 requirements.txt   fastapi, httpx, yt-dlp[default], imageio-ffmpeg==0.6.0, deno
 .python-version    3.12 (versi Python di Vercel)
@@ -88,7 +86,7 @@ Kode `opt` (divalidasi dengan regex `(d|h|a3):[\w.\-]+|m:[\w.\-]+\+[\w.\-]+`):
 4. Sebelum mengirim respons, `alirkan_ffmpeg` membaca 64 KB pertama dari ffmpeg (timeout 50 detik). Kalau ffmpeg gagal, server masih bisa membalas JSON error, bukan file rusak.
 5. Di browser, file dibaca lewat `fetch` supaya progresnya asli, lalu disimpan sebagai blob. Tanpa `Content-Length` (hasil ffmpeg), progres memakai perkiraan ukuran dan ditahan di 97%. File di atas 600 MB diserahkan langsung ke browser.
 6. Kalau ffmpeg gagal di tengah, server memutus koneksi supaya file terpotong tidak dianggap selesai.
-7. Gelas 3D adalah hiasan: `mode('cari'|'unduh'|'macet'|'diam')` dan `isi(0..1)` dipanggil dari `app.js`. Halaman tetap berfungsi tanpa WebGL.
+7. Pemilik meminta tampilan yang nyaman tanpa 3D (25 Des 2026). Jangan tambahkan lagi hiasan 3D.
 
 ## Logika pemilihan format (`susun_pilihan`)
 

@@ -1,11 +1,7 @@
 const $ = s => document.querySelector(s);
 const NAMA = {youtube: 'YouTube', tiktok: 'TikTok', facebook: 'Facebook', x: 'X', pinterest: 'Pinterest', spotify: 'Spotify'};
-// warna halaman, warna teh, warna teh di dasar gelas
-const RASA = {
-  '': ['#ff9a3d', '#f0801f', '#a93c06'], youtube: ['#ff7f88', '#ef3f55', '#9c0f2a'], tiktok: ['#a9a4ff', '#7a6cf0', '#3a2a9c'],
-  facebook: ['#7fb6ff', '#3f86ee', '#123f9a'], x: ['#cbc5c1', '#8b827d', '#38302d'], pinterest: ['#ff9280', '#f04a3c', '#8f1420'],
-  spotify: ['#93d070', '#5aa83a', '#23601a'],
-};
+// warna aksen per platform; latar halaman memakai versi pucatnya
+const RASA = {'': '#ff9a3d', youtube: '#ff7f88', tiktok: '#a9a4ff', facebook: '#7fb6ff', x: '#cbc5c1', pinterest: '#ff9280', spotify: '#93d070'};
 const LOKAL = ['127.0.0.1', 'localhost'].includes(location.hostname);
 const MAKS_BLOB = 600 * 1048576; // di atas ini, unduhan diserahkan ke browser supaya memori HP tidak habis
 const K_RIWAYAT = 'sedot-riwayat-v1', K_TEMA = 'sedot-tema';
@@ -42,25 +38,7 @@ function platform(url) {
   return null;
 }
 
-// ---------- gelas 3D (hiasan: halaman tetap jalan tanpa WebGL) ----------
-let gelas = null;
-const antre = {};
-const G = (f, ...a) => { antre[f] = a; if (gelas) gelas[f](...a); };
-import('/gelas.js').then(m => {
-  gelas = m.buatGelas($('#gelas'), {diam: matchMedia('(prefers-reduced-motion: reduce)').matches});
-  for (const f of ['rasa', 'mode', 'isi', 'pesan']) if (antre[f]) gelas[f](...antre[f]);
-  $('#gelas').classList.add('siap');
-}).catch(e => { console.warn('Gelas 3D tidak bisa dibuka:', e); $('.panggung').hidden = true; });
-
-let rasaKini;
-function rasa(p) {
-  p = p || '';
-  if (p === rasaKini) return; rasaKini = p;
-  const [hal, teh, tua] = RASA[p];
-  document.documentElement.style.setProperty('--rasa', hal);
-  $('meta[name=theme-color]').content = hal;
-  G('rasa', teh, tua);
-}
+const rasa = p => document.documentElement.style.setProperty('--rasa', RASA[p || '']);
 
 // ---------- tema ----------
 const akar = document.documentElement;
@@ -103,8 +81,7 @@ async function cari(url) {
   mencari?.abort();
   const ctl = mencari = new AbortController(), p = platform(url);
   inp.value = url; tandai();
-  $('#kirim').disabled = true; document.body.classList.add('ada');
-  G('mode', 'cari'); G('pesan', {atas: NAMA[p], judul: 'Sedang dibuatkan', bawah: 'Tunggu sebentar'});
+  $('#kirim').disabled = true;
   hasil.replaceChildren(el('div', {class: 'kartu muat', 'aria-busy': 'true'}, 'Membaca link ' + NAMA[p] + '…'));
   keHasil();
   const sp = new URL(location.href); sp.searchParams.set('url', url); sp.hash = ''; history.replaceState(null, '', sp);
@@ -119,11 +96,10 @@ async function cari(url) {
     if (ctl === mencari) { $('#kirim').disabled = false; mencari = null; }
   }
 }
-function keHasil() { if (matchMedia('(max-width:860px)').matches) scrollTo({top: 0, behavior: 'smooth'}); }
+function keHasil() { hasil.scrollIntoView({block: 'nearest'}); }
 
 function gagal(d, url, ulang) {
-  document.body.classList.add('ada');
-  G('mode', 'macet'); G('pesan', {atas: NAMA[platform(url)] || 'Pesanan', judul: 'Bobanya nyangkut', bawah: 'Lihat keterangannya'});
+ 
   const blokir = d.kode === 'youtube_blokir' && !LOKAL;
   hasil.replaceChildren(el('div', {class: 'kartu gagalan', role: 'alert'},
     el('h2', {}, blokir ? 'YouTube hanya bisa dari laptop' : 'Belum berhasil'),
@@ -136,13 +112,13 @@ function gagal(d, url, ulang) {
 }
 
 function tampil(d) {
-  G('mode', 'diam'); rasa(d.platform);
-  G('pesan', {atas: NAMA[d.platform], judul: d.title, bawah: [d.uploader, durasi(d.duration)].filter(Boolean).join(', ')});
+  rasa(d.platform);
   const foto = el('div', {class: 'foto'}, ikon(d.platform));
   if (d.thumbnail) { const g = el('img', {src: d.thumbnail, alt: '', referrerpolicy: 'no-referrer', decoding: 'async'}); g.onerror = () => g.remove(); foto.append(g); }
   const kartu = el('article', {class: 'kartu'}, el('div', {class: 'kepala'}, foto,
     el('div', {}, el('h2', {}, d.title), el('p', {}, [d.uploader, durasi(d.duration)].filter(Boolean).join(', ')))));
   hasil.replaceChildren(kartu);
+  requestAnimationFrame(keHasil);
   if (d.blocked) {
     kartu.append(el('p', {class: 'kabar'}, d.blocked), el('div', {class: 'aksi'}, el('a', {class: 'utama', href: d.url, target: '_blank', rel: 'noopener'}, 'Buka di Spotify')));
     return;
@@ -178,7 +154,6 @@ async function unduh(d, o, ui) {
   ui.batal.hidden = false; ui.batal.onclick = () => ctl.abort();
   ui.tombol.classList.add('jalan'); ui.tombol.style.setProperty('--maju', 0);
   katakan(''); kata('Menyiapkan file…');
-  G('mode', 'unduh'); G('isi', 1);
   try {
     const r = await fetch(alamat, {signal: ctl.signal});
     if (!r.ok) throw Object.assign(new Error(), {pesan: (await r.json().catch(() => ({}))).error});
@@ -197,19 +172,16 @@ async function unduh(d, o, ui) {
       const maju = total ? Math.min(masuk / total, pasti ? 1 : .97) : 1 - Math.exp(-masuk / 2e7);
       ui.tombol.style.setProperty('--maju', maju.toFixed(3));
       kata(total ? `${Math.floor(maju * 100)}%, ${mb(masuk)}` : mb(masuk));
-      G('isi', 1 - maju);
     }
     if (!masuk || (pasti && masuk < pasti)) throw Object.assign(new Error(), {pesan: 'Sambungan terputus sebelum file selesai. Coba lagi.'});
     const url = URL.createObjectURL(new Blob(bagian, {type: r.headers.get('content-type') || ''}));
     const a = el('a', {href: url, download: nama}); document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
-    ui.tombol.style.setProperty('--maju', 1); G('isi', 0);
-    kata('Habis tersedot'); katakan(`${nama} (${mb(masuk)}) ada di folder unduhanmu.`);
+    ui.tombol.style.setProperty('--maju', 1);
+    kata('Selesai'); katakan(`${nama} (${mb(masuk)}) ada di folder unduhanmu.`);
     await new Promise(s => setTimeout(s, 1900));
-    G('mode', 'diam');
   } catch (e) {
     const batal = e.name === 'AbortError';
-    G('mode', batal ? 'diam' : 'macet');
     katakan(batal ? 'Unduhan dibatalkan.' : e.pesan || 'Unduhan terputus. Coba lagi, atau pilih kualitas lain.', !batal);
   } finally {
     unduhan = null;
